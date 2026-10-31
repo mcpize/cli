@@ -357,9 +357,11 @@ async function handleHttpError(
 
   switch (response.status) {
     case 401:
-      console.error(
-        chalk.red("Authentication failed. Run: mcpize login"),
-      );
+      console.error(chalk.red(message || "Authentication failed. Run: mcpize login"));
+      console.error(chalk.dim(`  Pass an API key with: mcpize run ${slug} ... --api-key <key>`));
+      break;
+    case 403:
+      console.error(chalk.red(message || `No active subscription to '${slug}'.`));
       break;
     case 404:
       if (toolName) {
