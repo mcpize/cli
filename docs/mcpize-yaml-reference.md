@@ -312,6 +312,8 @@ Your server reads: request.headers["X-MCP-Github-Token"]
 
 **Header priority:** Client-sent `X-MCP-*` headers > Stored subscriber credentials > Publisher secrets (fallback for shared mode).
 
+For the identity headers the gateway adds (`X-MCPize-User-ID` and friends), see [Headers MCPize sends to your server](./request-headers.md).
+
 ### Header Name Auto-Generation
 
 If `mapping.header` is not specified, the header name is generated from the credential `name`:

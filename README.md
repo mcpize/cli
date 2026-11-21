@@ -291,6 +291,14 @@ mcpize status --refresh
 |--------|-------------|
 | `--token <token>` | API token (overrides `MCPIZE_TOKEN` env and saved session) |
 
+## Requests from MCPize
+
+Every request from a signed-in user carries `X-MCPize-User-ID`, a stable per-person ID you can key state, rate limits and analytics on. It can be missing for anonymous calls, so handle that.
+
+Don't identify users by `Authorization`. On MCPize hosting it's the gateway's Cloud Run token and it's the same for everyone.
+
+Full list and code samples: [Headers MCPize sends to your server](docs/request-headers.md).
+
 ## Environment Variables
 
 | Variable | Description |
@@ -370,6 +378,7 @@ Add this to `.vscode/settings.json` for mcpize.yaml autocomplete:
 - [Website](https://mcpize.com)
 - [mcpize.yaml Reference](https://mcpize.com/case/mcpize-yaml)
 - [JSON Schema](https://raw.githubusercontent.com/mcpize/cli/main/schemas/mcpize.schema.json)
+- [Headers MCPize sends to your server](docs/request-headers.md)
 
 ## License
 
