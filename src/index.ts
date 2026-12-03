@@ -4,6 +4,11 @@
 process.env.DOTENV_CONFIG_QUIET = "true";
 
 import { config } from "dotenv";
+// `mcpize install` must not trust anything from a ./.env file: MCPIZE_* values
+// can redirect credentials to another host, and CLAUDE_CONFIG_DIR, CODEX_HOME
+// or NODE_OPTIONS would reach the client CLIs it spawns. Remember the real
+// environment first.
+const preDotenvEnv: Record<string, string | undefined> = { ...process.env };
 // Load .env from current directory (for local development)
 config();
 
@@ -45,6 +50,7 @@ import { tokenCommand } from "./commands/token.js";
 import { publishCommand } from "./commands/publish.js";
 import { runCommand } from "./commands/run.js";
 import { setTokenOverride } from "./lib/auth.js";
+import { parseWithInstallErrors, registerInstallCommand } from "./commands/install-cli.js";
 
 const program = new Command();
 
@@ -518,8 +524,11 @@ program
     });
   });
 
-// Parse arguments
-program.parse();
+// Install command (add a marketplace server to an MCP client)
+registerInstallCommand(program, { preDotenvEnv });
+
+// Parse arguments (Commander parse errors on install become USAGE, exit 2)
+await parseWithInstallErrors(program);
 
 // Check for updates (non-blocking, cached for 7 days)
 updateNotifier({

@@ -2,6 +2,24 @@
 
 All notable changes to MCPize CLI.
 
+## [1.3.0] - 2026-12-03
+
+### Added
+- `mcpize install <slug>` - Add a marketplace MCP server to your MCP client
+  - `--client <id>` - `claude-code` (runs `claude mcp add --scope user`), `codex` (runs `codex mcp add`), `cursor` (edits `~/.cursor/mcp.json`), `vscode` (prints the entry), `claude-desktop` (prints the connector link); asked interactively when omitted
+  - URL-only by default: the client signs in with MCPize OAuth and no key is stored
+  - `--auth auto|oauth|key` - API key mode for x402-priced servers or on request (Claude Code and Cursor)
+  - `--header "Name: value"` - Headers for free servers hosted by their publisher (repeatable)
+  - `--skip-subscription-check` - Install a paid server without the subscription check
+  - `--name`, `--force`, `--dry-run`, `--json` (one JSON document, never prompts)
+  - `--allow-endpoint-override` - Allow writing credentials while `MCPIZE_*` endpoint overrides are set
+  - Safe config edits: comments and other servers kept, owner-only backup (newest 5 kept), atomic write, refuses unparseable files
+  - Re-running the same install reports "already installed"; a different entry is never replaced without `--force` or a confirmation
+  - Documented exit codes 0-9 and 130 for scripts and AI agents
+
+### Security
+- `mcpize install` ignores every value loaded from a `.env` file in the current directory (for itself and the client CLIs it runs), and never prints keys or header values
+
 ## [1.0.49] - 2026-03-17
 
 ### Added

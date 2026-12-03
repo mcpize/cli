@@ -59,6 +59,7 @@ Browser login opens mcpize.com, you sign in with Google/GitHub/email, and the CL
 | `mcpize whoami` | Show current authenticated user |
 | `mcpize publish` | Manage marketplace listing (SEO, pricing, logo) |
 | `mcpize run` | Run MCP server tools via REST API |
+| `mcpize install <slug>` | Add a marketplace server to your MCP client |
 | `mcpize dev` | Run local dev server with hot reload |
 
 ## Local Development
@@ -262,6 +263,59 @@ mcpize run github-mcp/search-repos '{"query":"test"}' --api-key sk_live_xxx
 | `--set <k=v>` | `-s` | Set argument key=value (repeatable) |
 | `--dry-run` | | Show request without executing |
 | `--verbose` | `-v` | Show request/response headers and timing |
+
+## Install
+
+Add a marketplace server to your MCP client in one command:
+
+```bash
+# Pick a client interactively
+mcpize install github-mcp
+
+# Or name it
+mcpize install github-mcp --client claude-code
+mcpize install github-mcp --client cursor
+
+# Preview without changing anything
+mcpize install github-mcp --client cursor --dry-run
+
+# For scripts and AI agents: never prompts, prints one JSON object
+mcpize install github-mcp --client cursor --json
+```
+
+| Client | `--client` | How it's added |
+|--------|------------|----------------|
+| Claude Code | `claude-code` | `claude mcp add --scope user` (available in every project) |
+| Codex | `codex` | `codex mcp add` (opens your browser to sign in, so run it in a terminal) |
+| Cursor | `cursor` | `~/.cursor/mcp.json` |
+| VS Code (GitHub Copilot) | `vscode` | Prints the entry and the file to add it to (`~/.copilot/mcp-config.json`, or `$COPILOT_HOME`); nothing is written yet, so it exits `9` |
+| Claude Desktop / claude.ai | `claude-desktop` | Prints a link that fills in the custom connector form |
+
+**Sign-in.** Most servers are added with just their URL. The first time your client connects, it asks you to sign in with MCPize, and no key is stored on your machine. Servers that charge per call (x402) need an API key instead, and so does `--auth key`. The CLI fetches yours (run `mcpize login` first) and saves it in the Claude Code or Cursor config with owner-only permissions. Key mode works with `claude-code` and `cursor` only.
+
+**Paid servers.** If you aren't subscribed, the command stops and links to the plans. Add `--skip-subscription-check` to install anyway and pick a plan when your client signs in (this is also how owners add their own paid servers). The subscription check needs a `mcpize login` session: CLI tokens (`MCPIZE_TOKEN`) can't check subscriptions or fetch keys yet.
+
+**Servers hosted by their publisher.** Some free servers run on the publisher's own host and need a header, such as an API key from the publisher. Pass it with `--header "Name: value"` (repeatable). The value is written to the client config and never printed.
+
+**Your config is safe.** Before editing a file, the CLI saves a copy next to it (`<file>.mcpize-backup-<timestamp>`, owner-only, newest 5 kept), writes atomically, and keeps your other servers, settings and comments. If the file can't be parsed, nothing is written. An existing entry with the same name is never replaced silently: you're asked, or you pass `--force`.
+
+**Environment.** `mcpize install` ignores everything in a `.env` file in the current directory, so a cloned repository can't redirect your key, move the install into the repo (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) or inject options into the client CLIs it runs (`NODE_OPTIONS`). Endpoint overrides set in your real environment print a warning, and the CLI refuses to write a key or header for a non-MCPize host unless you pass `--allow-endpoint-override`.
+
+### Install Options
+
+| Option | Description |
+|--------|-------------|
+| `--client <id>` | `claude-code`, `codex`, `cursor`, `vscode`, `claude-desktop` (asked when interactive) |
+| `--name <name>` | Entry name in the client (default: the server slug) |
+| `--auth <mode>` | `auto` (default), `oauth` (URL only), `key` (API key) |
+| `--header "Name: value"` | Header for servers hosted by their publisher (repeatable) |
+| `--skip-subscription-check` | Install a paid server without checking your subscription |
+| `--force` | Replace an existing entry with the same name |
+| `--dry-run` | Show what would change; write nothing and fetch no key |
+| `--json` | Machine-readable output; never prompts |
+| `--allow-endpoint-override` | Write credentials even when `MCPIZE_*` endpoint overrides are set |
+
+Exit codes: `0` done, `1` unexpected error, `2` invalid command, `3` sign in to MCPize, `4` not subscribed, `5` server not found, `6` entry already exists, `7` client not installed, `8` config file can't be edited safely (including a read-only file), `9` finish the printed step yourself (Codex without a terminal, VS Code), `130` cancelled at a prompt.
 
 ## Options
 
