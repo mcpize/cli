@@ -23,7 +23,7 @@
     "runtime": {
       "type": "string",
       "enum": ["typescript", "python", "php", "container"],
-      "description": "Server runtime environment"
+      "description": "Choose typescript, python or container for new projects. Existing PHP projects may keep php."
     },
     "entry": {
       "type": "string",

@@ -29,7 +29,8 @@ export const localtunnelProvider: TunnelProvider = {
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
       try {
-        const tunnel = await localtunnel.default({ port });
+        // Setting local_host explicitly enables Host rewriting.
+        const tunnel = await localtunnel.default({ port, local_host: "localhost" });
 
         // Handle tunnel errors
         tunnel.on("error", (err: Error) => {

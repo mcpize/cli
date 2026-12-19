@@ -78,7 +78,7 @@ startCommand:
 | `version` | No | `integer` | Schema version. Always `1`. |
 | `name` | No | `string` | Server name. Auto-detected from `package.json` or `pyproject.toml` if omitted. |
 | `description` | No | `string` | Short description of your server. |
-| `runtime` | **Yes** | `string` | One of: `typescript`, `python`, `php`, `container`. |
+| `runtime` | **Yes** | `string` | Choose `typescript`, `python` or `container`. Existing projects may keep `php`. |
 | `entry` | No | `string` | Entry point file path (e.g., `src/index.ts`, `src/server.py`). |
 | `pythonModulePath` | No | `string` | Python module path for pyproject.toml-based projects (e.g., `mymodule.server`). Used to generate start command: `python -m mymodule.server`. |
 
@@ -530,7 +530,7 @@ When `mcpize.yaml` is absent, MCPize detects configuration from project files in
 | 3 | `package.json` + `tsconfig.json` | TypeScript runtime |
 | 4 | `pyproject.toml` | Python runtime, extracts module path from `[project.scripts]` |
 | 5 | `requirements.txt` | Python runtime |
-| 6 | `composer.json` | PHP runtime |
+| 6 | `composer.json` | Legacy PHP projects |
 | 7 | `Dockerfile` | Container runtime |
 
 Auto-detection covers `runtime`, `entry`, `build`, and `startCommand`. It cannot detect `credentials` or `secrets` — you must declare those in `mcpize.yaml`.
@@ -549,7 +549,7 @@ Auto-detection covers `runtime`, `entry`, `build`, and `startCommand`. It cannot
 The MCPize CLI validates `mcpize.yaml` with a Zod schema before deployment:
 
 - All fields are type-checked
-- `runtime` must be one of: `typescript`, `python`, `php`, `container`
+- `runtime` accepts `typescript`, `python`, `container` and legacy `php`. New PHP templates are no longer available.
 - `startCommand.type` must be one of: `http`, `sse`, `stdio`
 - Credential and secret `name` fields must match `^[A-Z][A-Z0-9_]*$`
 - Deploy exits with a validation error if the manifest is invalid

@@ -43,7 +43,7 @@ export const cloudflaredProvider: TunnelProvider = {
     return new Promise((resolve, reject) => {
       const proc: ChildProcess = spawn(
         "cloudflared",
-        ["tunnel", "--url", `http://localhost:${port}`],
+        ["tunnel", "--url", `http://localhost:${port}`, "--http-host-header", `localhost:${port}`],
         {
           stdio: ["ignore", "pipe", "pipe"],
           shell: true,

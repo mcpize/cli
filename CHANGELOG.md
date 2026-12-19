@@ -2,6 +2,22 @@
 
 All notable changes to MCPize CLI.
 
+## [1.4.0] - 2026-12-19
+
+### Added
+- `mcpize dev --events` lists local event names and delivery modes without starting a subscription.
+- `mcpize init` uses one GitHub snapshot for both its menu and project files, including TypeScript and Python polling examples and the ChatGPT webhook clock.
+
+### Fixed
+- Exclude local environment files from deploy and analyze archives at every depth. Preserve `.env.example` unless explicitly excluded.
+- Keep secrets, symlinks, build output and local project links out of template copies. Ignore the parent project's `.env` when selecting and running templates.
+- Resolve `--dir` and `--from-file` before post-init. Prevent overwriting existing projects, require a specification for OpenAPI and report failed setup or installation with a nonzero exit.
+- Check MCP responses during startup and support modern discovery alongside legacy initialization. Read Dockerfiles correctly in `doctor`.
+
+### Compatibility
+- The PHP starter has been retired. Existing PHP deployments and manifests retain their legacy behavior.
+- The CLI requires Node.js 20.19+ to match the minimum required by its dependencies.
+
 ## [1.3.0] - 2026-12-03
 
 ### Added

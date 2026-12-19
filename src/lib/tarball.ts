@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import * as tar from "tar";
+import { isLocalEnv } from "./local-files.js";
 
 // Default patterns to exclude from tarball
 const DEFAULT_EXCLUDES = [
@@ -23,11 +24,6 @@ const DEFAULT_EXCLUDES = [
   ".vscode",
   ".idea",
   ".DS_Store",
-
-  // Environment files
-  ".env",
-  ".env.*",
-  "!.env.example",
 
   // Test and coverage
   "coverage",
@@ -59,7 +55,8 @@ function loadMcpizeIgnore(cwd: string): string[] {
 function shouldExclude(filePath: string, excludes: string[]): boolean {
   const fileName = filePath.split("/").pop() || "";
 
-  for (const pattern of excludes) {
+  for (const raw of excludes) {
+    const pattern = raw.replace(/\/$/, "");
     // Skip negation patterns in this check
     if (pattern.startsWith("!")) continue;
 
@@ -73,12 +70,15 @@ function shouldExclude(filePath: string, excludes: string[]): boolean {
       return true;
     }
 
-    // Simple glob match for *.ext patterns
-    if (pattern.startsWith("*.")) {
-      const ext = pattern.slice(1);
-      if (fileName.endsWith(ext)) {
-        return true;
-      }
+    // A single wildcard matches within a file or directory name.
+    const wildcard = pattern.indexOf("*");
+    if (wildcard >= 0 && wildcard === pattern.lastIndexOf("*")) {
+      const target = pattern.includes("/") ? filePath : fileName;
+      const prefix = pattern.slice(0, wildcard);
+      const suffix = pattern.slice(wildcard + 1);
+      if (target.startsWith(prefix) && target.endsWith(suffix)
+        && target.length >= prefix.length + suffix.length
+        && !target.slice(prefix.length, target.length - suffix.length).includes("/")) return true;
     }
 
     // Check if any path segment matches
@@ -103,9 +103,9 @@ async function collectFiles(
 
   for (const entry of entries) {
     const fullPath = join(dir, entry.name);
-    const relativePath = relative(baseDir, fullPath);
+    const relativePath = relative(baseDir, fullPath).split(sep).join("/");
 
-    if (shouldExclude(relativePath, excludes)) {
+    if (isLocalEnv(entry.name) || shouldExclude(relativePath, excludes)) {
       continue;
     }
 

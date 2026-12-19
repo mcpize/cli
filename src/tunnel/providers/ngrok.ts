@@ -28,6 +28,12 @@ export const ngrokProvider: TunnelProvider = {
     const listener = await ngrok.forward({
       addr: port,
       authtoken_from_env: true,
+      // The JS SDK ignores host_header. Its traffic policy replaces Host.
+      traffic_policy: JSON.stringify({
+        on_http_request: [{
+          actions: [{ type: "add-headers", config: { headers: { host: `localhost:${port}` } } }],
+        }],
+      }),
     });
 
     const url = listener.url();

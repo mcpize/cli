@@ -31,6 +31,7 @@ import { authStatusCommand, authConnectCommand, authDisconnectCommand } from "./
 import { deployCommand } from "./commands/deploy.js";
 import { linkCommand } from "./commands/link.js";
 import { initCommand } from "./commands/init.js";
+import { KNOWN_TEMPLATES } from "./lib/degit.js";
 import {
   secretsListCommand,
   secretsSetCommand,
@@ -74,7 +75,7 @@ program
   .description("Create a new MCP server project")
   .option(
     "-t, --template <template>",
-    "Template to use (e.g., typescript, typescript/billing-events, openapi, python, python/openapi, php)",
+    `Template to use (${KNOWN_TEMPLATES.map((t) => t.name.replace(/\/default$/, "")).join(", ")}). Use openapi for typescript/openapi.`,
   )
   .option("--dir <path>", "Target directory")
   .option("--no-install", "Skip dependency installation")
@@ -86,6 +87,10 @@ program
   .allowUnknownOption(true) // Allow any options for future templates
   .action(async (name, options) => {
     try {
+      // Don't let a parent project's .env select a checkout or configure post-init scripts.
+      for (const key of Object.keys(process.env)) {
+        if (!Object.hasOwn(preDotenvEnv, key)) delete process.env[key];
+      }
       await initCommand(name, options);
     } catch (error) {
       console.error(

@@ -159,7 +159,7 @@ export function validateManifest(
   }
 
   const credentials = m?.credentials as Array<Record<string, unknown>> | undefined;
-  if (credentials?.some((c) => (c.mapping as Record<string, unknown>)?.env !== undefined)) {
+  if (Array.isArray(credentials) && credentials.some((c) => (c?.mapping as Record<string, unknown>)?.env !== undefined)) {
     result.warnings.push(
       "credentials.mapping.env has no effect at runtime. The credential name is used as the ENV var directly.",
     );

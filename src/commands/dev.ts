@@ -1,3 +1,5 @@
+import { listLocalEvents, serverReady } from "../lib/dev-probe.js";
+import { loadManifest } from "../lib/project.js";
 import { Command } from "commander";
 import chalk from "chalk";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -31,6 +33,7 @@ interface DevOptions {
   tunnel: boolean;
   provider?: TunnelProviderType;
   playground?: boolean;
+  events?: boolean;
   entry?: string;
 }
 
@@ -400,109 +403,13 @@ async function getPortProcess(port: number): Promise<string | null> {
   });
 }
 
-/**
- * Wait for tunnel URL to be accessible
- */
-async function waitForTunnelUrl(tunnelUrl: string, maxAttempts = 10): Promise<boolean> {
-  const mcpUrl = `${tunnelUrl}/mcp`;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-
-      const response = await fetch(mcpUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json, text/event-stream",
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "mcpize-cli", version: "1.0.0" },
-          },
-          id: 1,
-        }),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeout);
-
-      if (response.ok) {
-        return true;
-      }
-    } catch {
-      // Tunnel not ready yet, continue polling
-    }
-
-    // Wait 1 second before next attempt
+async function waitForServer(url: string, tunnel = false): Promise<boolean> {
+  const attempts = tunnel ? 10 : 30;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    if (await serverReady(url, tunnel ? 3000 : 2000)) return true;
     await new Promise(resolve => setTimeout(resolve, 1000));
-
-    // Show progress dots every 2 attempts
-    if (attempt % 2 === 0) {
-      process.stdout.write(".");
-    }
+    if (attempt % (tunnel ? 2 : 5) === 0) process.stdout.write(".");
   }
-
-  return false;
-}
-
-/**
- * Wait for server to be healthy by polling the MCP endpoint
- */
-async function waitForServer(port: number, maxAttempts = 30): Promise<boolean> {
-  const url = `http://localhost:${port}/mcp`;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2000);
-
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json, text/event-stream",
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          method: "initialize",
-          params: {
-            protocolVersion: "2025-06-18",
-            capabilities: {},
-            clientInfo: { name: "mcpize-cli", version: "1.0.0" },
-          },
-          id: 1,
-        }),
-        signal: controller.signal,
-      });
-
-      // Streamable HTTP answers with JSON or an SSE stream (e.g. FastMCP)
-      // carrying the JSON-RPC response - accept either. The timeout also
-      // covers reading the body, in case a stream stays open.
-      const body = response.ok ? await response.text() : "";
-      clearTimeout(timeout);
-
-      if (body.includes('"jsonrpc"')) {
-        return true;
-      }
-    } catch {
-      // Server not ready yet, continue polling
-    }
-
-    // Wait 1 second before next attempt
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    // Show progress dots
-    if (attempt % 5 === 0) {
-      process.stdout.write(".");
-    }
-  }
-
   return false;
 }
 
@@ -510,6 +417,7 @@ export const devCommand = new Command("dev")
   .description("Run local development server with hot reload")
   .argument("[entry]", "Entry file (e.g., src/server.ts, app.main:app)")
   .option("-p, --port <port>", "Port to run on", "3000")
+  .option("--events", "List local MCP Events and their delivery modes without subscribing")
   .option("--no-build", "Skip initial build step")
   .option("-t, --tunnel", "Expose server via public tunnel URL")
   .option(
@@ -534,12 +442,13 @@ export const devCommand = new Command("dev")
       console.log(chalk.red("✖ Could not detect runtime"));
       console.log(
         chalk.gray(
-          "  Ensure you have package.json, requirements.txt, or composer.json",
+          "  Ensure you have package.json, pyproject.toml or requirements.txt",
         ),
       );
       process.exit(1);
     }
-    console.log(`Runtime: ${chalk.cyan(runtime)}`);
+    const nodeContainer = runtime === "typescript" && loadManifest(cwd)?.runtime === "container";
+    console.log(`Runtime: ${chalk.cyan(nodeContainer ? "container (local Node.js)" : runtime)}`);
 
     // 2. Check for mcpize.yaml
     const manifestPath = join(cwd, "mcpize.yaml");
@@ -615,13 +524,6 @@ export const devCommand = new Command("dev")
       NODE_ENV: "development",
     };
 
-    // PHP template: mcp/sdk's DNS rebinding protection only accepts localhost
-    // Host/Origin headers, so tunnel (and Playground) requests would get 403.
-    // The template reads MCP_ALLOWED_HOSTS; "*" turns the check off.
-    if (options.tunnel && runtime === "php" && !env.MCP_ALLOWED_HOSTS) {
-      env.MCP_ALLOWED_HOSTS = "*";
-    }
-
     // 7. Print command info
     console.log(chalk.gray("\n─────────────────────────────────────────\n"));
     console.log(chalk.gray(`$ ${cmd} ${args.join(" ")}\n`));
@@ -693,7 +595,7 @@ export const devCommand = new Command("dev")
 
     process.stdout.write(chalk.gray("\nWaiting for server to be ready"));
 
-    const isHealthy = await waitForServer(port);
+    const isHealthy = await waitForServer(`http://localhost:${port}/mcp`);
 
     if (!isHealthy) {
       console.log(chalk.red("\n✖ Server failed to start or /mcp endpoint not responding"));
@@ -718,6 +620,16 @@ export const devCommand = new Command("dev")
       }
     } else {
       console.log(chalk.green(" ✓\n"));
+
+      if (options.events) {
+        try {
+          const events = await listLocalEvents(port);
+          console.log(chalk.cyan(`  MCP Events: ${events.join(", ") || "none listed"}`));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "discovery failed";
+          console.log(chalk.yellow(`  Could not list local MCP Events: ${reason}`));
+        }
+      }
 
       // 10. Setup tunnel if requested
       if (options.tunnel) {
@@ -752,7 +664,7 @@ export const devCommand = new Command("dev")
             console.log(chalk.gray("\n  Waiting for tunnel to be ready..."));
 
             // Wait for tunnel URL to be accessible
-            const tunnelReady = await waitForTunnelUrl(tunnel.url);
+            const tunnelReady = await waitForServer(`${tunnel.url}/mcp`, true);
 
             if (tunnelReady) {
               console.log(chalk.green("  ✓ Tunnel ready"));

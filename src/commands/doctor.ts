@@ -1,8 +1,9 @@
 import chalk from "chalk";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { hasManifest, loadManifest, loadPackageJson } from "../lib/project.js";
+import { validateManifest } from "../lib/validation.js";
 import { loadProjectConfig } from "../lib/project.js";
 import { getToken } from "../lib/config.js";
 
@@ -93,8 +94,8 @@ function checkRuntimeEnvironment(): CheckResult[] {
   // Node.js version
   const nodeVersion = getNodeVersion();
   if (nodeVersion) {
-    const major = parseInt(nodeVersion.split(".")[0], 10);
-    if (major >= 20) {
+    const [major, minor] = nodeVersion.split(".").map(Number);
+    if (major > 20 || (major === 20 && minor >= 19)) {
       results.push(check("Node.js", true, `v${nodeVersion}`, ""));
     } else {
       results.push(
@@ -102,8 +103,8 @@ function checkRuntimeEnvironment(): CheckResult[] {
           "Node.js",
           false,
           "",
-          `v${nodeVersion} (requires v20+)`,
-          "Install Node.js 20 LTS: https://nodejs.org/",
+          `v${nodeVersion} (requires v20.19+)`,
+          "Install a current Node.js LTS release from https://nodejs.org/",
         ),
       );
     }
@@ -114,7 +115,7 @@ function checkRuntimeEnvironment(): CheckResult[] {
         false,
         "",
         "Not installed",
-        "Install Node.js 20 LTS: https://nodejs.org/",
+        "Install a current Node.js LTS release from https://nodejs.org/",
       ),
     );
   }
@@ -144,29 +145,32 @@ function checkProject(cwd: string): CheckResult[] {
   const results: CheckResult[] = [];
 
   // mcpize.yaml
+  const manifest = loadManifest(cwd);
   if (hasManifest(cwd)) {
-    const manifest = loadManifest(cwd);
     if (manifest) {
-      results.push(check("mcpize.yaml", true, "Found and valid", ""));
+      const validation = validateManifest(manifest);
+      results.push(check("mcpize.yaml", validation.valid, "Found and valid", validation.errors.join(", ")));
 
       // Check required fields
-      if (manifest.runtime) {
+      if (manifest.runtime === "php") {
+        results.push(warn("Manifest: runtime", "Legacy PHP server. New projects should use TypeScript, Python or a custom container."));
+      } else if (manifest.runtime && validation.valid) {
         results.push(check("Manifest: runtime", true, manifest.runtime, ""));
-      } else {
+      } else if (!manifest.runtime) {
         results.push(
           check(
             "Manifest: runtime",
             false,
             "",
             "Missing 'runtime' field",
-            "Add 'runtime: node20' to mcpize.yaml",
+            "Set runtime to typescript, python or container in mcpize.yaml",
           ),
         );
       }
 
       if (manifest.entry) {
         results.push(check("Manifest: entry", true, manifest.entry, ""));
-      } else {
+      } else if (manifest.runtime !== "container") {
         results.push(
           warn("Manifest: entry", "Not specified (will use default)"),
         );
@@ -202,11 +206,11 @@ function checkProject(cwd: string): CheckResult[] {
     // Check for main/entry
     if (packageJson.main || packageJson.exports) {
       results.push(check("Package entry", true, packageJson.main || "exports defined", ""));
-    } else {
+    } else if (!manifest?.entry && manifest?.runtime !== "container") {
       results.push(warn("Package entry", "No 'main' or 'exports' field"));
     }
-  } else {
-    results.push(warn("package.json", "Not found (may not be a Node.js project)"));
+  } else if (manifest?.runtime === "typescript") {
+    results.push(warn("package.json", "Missing from the TypeScript project"));
   }
 
   // .mcpize/project.json (linked server)
@@ -260,7 +264,6 @@ function checkDockerfile(cwd: string): CheckResult[] {
 
   // Basic Dockerfile checks (without parsing)
   try {
-    const { readFileSync } = require("node:fs");
     const content = readFileSync(dockerfilePath, "utf-8");
 
     // Check for EXPOSE 8080
@@ -268,7 +271,7 @@ function checkDockerfile(cwd: string): CheckResult[] {
       results.push(check("Dockerfile: PORT", true, "EXPOSE 8080 configured", ""));
     } else {
       results.push(
-        warn("Dockerfile: PORT", "EXPOSE 8080 not found (required for Cloud Run)"),
+        warn("Dockerfile: PORT", "EXPOSE 8080 not found. Make sure your process listens on PORT."),
       );
     }
 

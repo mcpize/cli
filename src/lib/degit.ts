@@ -1,11 +1,9 @@
 import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
-import { createWriteStream } from "node:fs";
-import { pipeline } from "node:stream/promises";
-import { createGunzip } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { extract } from "tar";
+import { isLocalEnv } from "./local-files.js";
 
 // GitHub repo for templates
 const TEMPLATES_REPO = "mcpize/templates";
@@ -20,7 +18,6 @@ const RETRY_CONFIG = {
 };
 
 export interface DownloadOptions {
-  force?: boolean;
   onProgress?: (downloaded: number, total: number | null) => void;
 }
 
@@ -100,13 +97,19 @@ async function fetchWithRetry(
 }
 
 /**
- * Extract a subfolder from tarball to destination
+ * Read the catalog and copy the selected project from the very same GitHub snapshot.
  */
-async function extractSubfolder(
-  tarballBuffer: Buffer,
-  subfolder: string,
-  dest: string,
-): Promise<void> {
+export async function withTemplates<T>(
+  use: (root: string) => Promise<T>,
+  options: DownloadOptions = {},
+): Promise<T> {
+  const local = getLocalTemplatesPath();
+  if (local) return use(local);
+
+  const tarballBuffer = await fetchWithRetry(
+    `https://github.com/${TEMPLATES_REPO}/archive/refs/heads/main.tar.gz`,
+    options,
+  );
   // Create temp file for tarball
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcpize-"));
   const tarPath = path.join(tempDir, "template.tar.gz");
@@ -131,15 +134,8 @@ async function extractSubfolder(
     }
 
     const repoRoot = path.join(extractDir, entries[0]);
-    const sourceDir = path.join(repoRoot, subfolder);
-
-    if (!fs.existsSync(sourceDir)) {
-      throw new Error(`Template folder "${subfolder}" not found in repository`);
-    }
-
-    // Copy to destination
-    fs.mkdirSync(dest, { recursive: true });
-    copyDirectory(sourceDir, dest);
+    if (!fs.lstatSync(repoRoot).isDirectory()) throw new Error("Invalid templates archive");
+    return await use(repoRoot);
   } finally {
     // Cleanup temp files
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -149,11 +145,16 @@ async function extractSubfolder(
 // Entries never copied into a new project
 const SKIP_ENTRIES = [
   ".git",
-  ".env", // local secrets in a templates checkout (.env.example is kept)
+  ".mcpize",
+  ".npmrc",
+  ".pypirc",
+  ".netrc",
+  ".aws",
   "node_modules",
   "dist",
   "build",
   ".venv",
+  "venv",
   "vendor",
   "__pycache__",
   ".pytest_cache",
@@ -170,17 +171,16 @@ function copyDirectory(src: string, dest: string): void {
     const srcPath = path.join(src, entry.name);
     const destPath = path.join(dest, entry.name);
 
-    // Skip VCS metadata, local .env, installed dependencies, build output and caches
-    // (a local templates checkout may contain them; the GitHub tarball never does)
-    if (SKIP_ENTRIES.includes(entry.name)) {
+    // Keep sample settings. Never dereference a link to a local credential file.
+    if (entry.isSymbolicLink() || isLocalEnv(entry.name) || SKIP_ENTRIES.includes(entry.name)) {
       continue;
     }
 
     if (entry.isDirectory()) {
-      fs.mkdirSync(destPath, { recursive: true });
+      fs.mkdirSync(destPath);
       copyDirectory(srcPath, destPath);
-    } else {
-      fs.copyFileSync(srcPath, destPath);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(srcPath, destPath, fs.constants.COPYFILE_EXCL);
     }
   }
 }
@@ -202,54 +202,43 @@ function getLocalTemplatesPath(): string | null {
     return resolved;
   }
 
-  const devPath = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../templates",
-  );
+  const cliRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const devPath = path.resolve(cliRoot, "../templates");
 
-  // Only a real mcpize/templates checkout, not any folder named "templates"
-  if (fs.existsSync(path.join(devPath, "typescript/default/template.config.json"))) {
+  // An installed CLI must never execute a post-init script from a sibling npm package.
+  if (fs.existsSync(path.join(cliRoot, ".git")) &&
+      fs.existsSync(path.join(devPath, "typescript/default/template.config.json"))) {
     return devPath;
   }
 
   return null;
 }
 
-/**
- * Download a template from GitHub
- * Falls back to local templates in development
- *
- * @param template - Template path (e.g., "typescript/default")
- * @param dest - Destination directory
- * @param options - Download options
- */
-export async function downloadTemplate(
-  template: string,
-  dest: string,
-  options: DownloadOptions = {},
-): Promise<void> {
-  // Try local templates first (development mode)
-  const localPath = getLocalTemplatesPath();
-  if (localPath) {
-    const templatePath = path.join(localPath, template);
-    if (fs.existsSync(templatePath)) {
-      fs.mkdirSync(dest, { recursive: true });
-      copyDirectory(templatePath, dest);
-      return;
-    }
-    if (process.env.MCPIZE_TEMPLATES_DIR) {
-      throw new Error(`Template folder "${template}" not found in ${localPath}`);
-    }
+export function copyTemplate(root: string, template: string, dest: string): void {
+  if (!isTemplatePath(template)) throw new Error("Invalid or retired template");
+  const [language] = template.split("/");
+  const source = path.join(root, template);
+  if (!fs.lstatSync(path.join(root, language), { throwIfNoEntry: false })?.isDirectory()
+      || !fs.lstatSync(source, { throwIfNoEntry: false })?.isDirectory()
+      || !fs.lstatSync(path.join(source, "template.config.json"), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`Template "${template}" not found in repository.`);
   }
-
-  // Download from GitHub
-  const tarballUrl = `https://github.com/${TEMPLATES_REPO}/archive/refs/heads/main.tar.gz`;
-
-  const buffer = await fetchWithRetry(tarballUrl, {
-    onProgress: options.onProgress,
-  });
-
-  await extractSubfolder(buffer, template, dest);
+  const existing = fs.existsSync(dest) ? fs.readdirSync(dest) : [];
+  for (const name of existing) {
+    // Fail before writing anything, including when a target is a symlink.
+    if (name === ".git" || name === ".DS_Store") continue;
+    if (/^readme(?:\.md)?$/i.test(name)
+        && fs.lstatSync(path.join(dest, name)).isFile()
+        && !fs.existsSync(path.join(source, name))) continue;
+    throw new Error(`Directory contains "${name}". Choose an empty directory or use mcpize analyze for an existing server.`);
+  }
+  fs.mkdirSync(dest, { recursive: true });
+  const from = fs.realpathSync(source);
+  const to = fs.realpathSync(dest);
+  if (to === from || to.startsWith(from + path.sep)) {
+    throw new Error("Create the project outside its source template.");
+  }
+  copyDirectory(source, dest);
 }
 
 export interface TemplateInfo {
@@ -259,12 +248,16 @@ export interface TemplateInfo {
 
 /**
  * Templates published in mcpize/templates (each folder has a template.config.json).
- * Used when no local templates checkout is available. Keep in sync with the repo.
+ * Fallback for help and catalog ordering. Init reads the actual repository snapshot.
  */
-const KNOWN_TEMPLATES: TemplateInfo[] = [
+export const KNOWN_TEMPLATES: TemplateInfo[] = [
   {
     name: "typescript/default",
-    description: "TypeScript MCP server with @modelcontextprotocol/sdk (recommended)",
+    description: "TypeScript MCP server with the v2 SDK (recommended)",
+  },
+  {
+    name: "typescript/events",
+    description: "TypeScript MCP Events server with polling and a resumable clock",
   },
   {
     name: "typescript/billing-events",
@@ -276,11 +269,19 @@ const KNOWN_TEMPLATES: TemplateInfo[] = [
   },
   { name: "python/default", description: "Python MCP server with FastMCP" },
   {
+    name: "python/events",
+    description: "Python MCP Events server with polling and a resumable clock",
+  },
+  {
     name: "python/openapi",
     description: "Generate Python MCP server from OpenAPI specification using FastMCP",
   },
-  { name: "php/default", description: "PHP MCP server with the official mcp/sdk" },
+  { name: "node/chatgpt-webhook-clock", description: "Send a signed clock.tick webhook to a ChatGPT task" },
 ];
+
+export function isTemplatePath(name: string): boolean {
+  return /^[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_-]*$/i.test(name) && !/^php\//i.test(name);
+}
 
 /**
  * Read templates from a local checkout: every <language>/<name>/template.config.json
@@ -294,9 +295,9 @@ function readLocalTemplates(root: string): TemplateInfo[] {
     for (const tpl of fs.readdirSync(path.join(root, lang.name), {
       withFileTypes: true,
     })) {
-      if (!tpl.isDirectory()) continue;
+      if (!tpl.isDirectory() || !isTemplatePath(`${lang.name}/${tpl.name}`)) continue;
       const configPath = path.join(root, lang.name, tpl.name, "template.config.json");
-      if (!fs.existsSync(configPath)) continue;
+      if (!fs.lstatSync(configPath, { throwIfNoEntry: false })?.isFile()) continue;
 
       let description = "";
       try {
@@ -324,8 +325,7 @@ function readLocalTemplates(root: string): TemplateInfo[] {
  * Uses the local templates checkout when present (development), otherwise the
  * known list of templates published in mcpize/templates.
  */
-export async function fetchTemplatesList(): Promise<TemplateInfo[]> {
-  const localPath = getLocalTemplatesPath();
+export async function fetchTemplatesList(localPath = getLocalTemplatesPath()): Promise<TemplateInfo[]> {
   if (localPath) {
     const local = readLocalTemplates(localPath);
     if (local.length > 0) return local;

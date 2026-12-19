@@ -20,7 +20,21 @@ When a request comes through the MCPize gateway, it adds a few headers so your s
 
 ## Reading the user ID in a tool
 
-Header names arrive lowercase in both examples.
+**TypeScript v2** (`@modelcontextprotocol/server`, used by the [default starter](https://github.com/mcpize/templates/tree/main/typescript/default))
+
+```typescript
+server.registerTool(
+  "whoami",
+  { description: "Show the caller's MCPize user ID" },
+  (ctx) => {
+    const userId = ctx.http?.req?.headers.get("X-MCPize-User-ID");
+    const text = userId ? `Your user ID: ${userId}` : "No signed-in user";
+    return { content: [{ type: "text", text }] };
+  }
+);
+```
+
+In v2 the HTTP context exposes a Web Request. For tools with an input schema use `(args, ctx)`. The SDK passes the context first when the tool takes no arguments.
 
 **TypeScript** (`@modelcontextprotocol/sdk` 1.x with `StreamableHTTPServerTransport`):
 

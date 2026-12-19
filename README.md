@@ -4,6 +4,8 @@ Deploy and monetize MCP servers in the cloud.
 
 ## Installation
 
+The CLI requires Node.js 20.19 or later. Use a current Node.js LTS release for new projects. The TypeScript OpenAPI generator requires at least 22.19. Python templates require Python 3.11+ and `uv`.
+
 ```bash
 npm install -g mcpize
 ```
@@ -76,6 +78,9 @@ mcpize dev src/server.ts
 # Custom port (default 3000, passed to the server as PORT)
 mcpize dev --port 8080
 
+# Discover events on the local server without creating a subscription
+mcpize dev --events
+
 # Expose via public tunnel (for testing with Claude/clients)
 mcpize dev --tunnel
 
@@ -92,7 +97,7 @@ What `mcpize dev` runs per runtime:
 |---------|---------|
 | TypeScript | `npm run dev` (or `tsx watch <entry>`) |
 | Python | `uv run fastmcp run -m <module> --reload` for FastMCP projects whose `startCommand` is `.venv/bin/python -m <module>`; otherwise the `startCommand` from `mcpize.yaml` |
-| PHP | `php -S 0.0.0.0:$PORT -t public public/index.php` (the same `public/` front controller FrankenPHP serves in Docker) |
+| Node.js webhook example | `npm run dev` locally. The deployed container uses its Dockerfile. |
 
 The `--playground` flag automatically creates a tunnel and opens the [MCPize Playground](https://mcpize.com/playground) where you can test your server's tools interactively.
 
@@ -114,18 +119,45 @@ mcpize init my-api --template openapi --from-url https://api.example.com/openapi
 mcpize init my-server --template python
 ```
 
-Without `--template`, `mcpize init` asks which template to use. A bare language name selects its `default` template (`python` → `python/default`), and `openapi` selects `typescript/openapi`.
+The [GitHub templates repository](https://github.com/mcpize/templates) supplies the interactive menu and the files in one download. Use `typescript` or `python` for the default template, or `openapi` for `typescript/openapi`. For OpenAPI, pass exactly one specification via `--from-file` or `--from-url`. If a specification requires credentials, download it privately first and pass a local file.
 
 | Template | Description |
 |----------|-------------|
-| `typescript/default` | TypeScript MCP server with `@modelcontextprotocol/sdk` (recommended) |
+| `typescript/default` | TypeScript v2 SDK server with modern discovery and legacy client support |
+| `typescript/events` | Poll `clock-tick` events with the TypeScript v2 SDK |
 | `typescript/billing-events` | TypeScript MCP server with event billing |
 | `typescript/openapi` | Generate an MCP server from an OpenAPI spec (`--from-url` / `--from-file`) |
 | `python/default` | Python MCP server with FastMCP |
+| `python/events` | Poll `clock-tick` events with FastMCP and `fastmcp-events` |
 | `python/openapi` | Generate a Python FastMCP server from an OpenAPI spec (`--from-url` / `--from-file`, `--api-base-url`) |
-| `php/default` | PHP MCP server with the official `mcp/sdk` |
+| `node/chatgpt-webhook-clock` | Trigger a ChatGPT task via a signed `clock.tick` webhook |
 
-Other options: `--dir <path>`, `--no-install`, `--no-git`. Set `MCPIZE_TEMPLATES_DIR` to a local checkout of [mcpize/templates](https://github.com/mcpize/templates) to scaffold from it instead of GitHub.
+Use a fresh directory. `init` refuses to overwrite an existing project. To add MCPize to an existing server, use `mcpize analyze`. The PHP starter has been retired. Existing PHP manifests still work with the CLI.
+
+Before deploying, check the project link and Git remote. With no `.mcpize/project.json`, `deploy` can still find and update an existing server associated with the repository. Start experiments outside existing Git repositories.
+
+Use `--dir <path>` to choose another folder. `--no-git` skips Git initialization. `--no-install` skips the final dependency installation. Template setup still runs and may download generator tools or update lockfiles. To work on templates, export `MCPIZE_TEMPLATES_DIR` in your shell and point it at a trusted checkout. The CLI ignores the parent project's `.env` when running `init`.
+
+### MCP Events
+
+Start with the [ChatGPT webhook clock](https://github.com/mcpize/templates/tree/main/node/chatgpt-webhook-clock).
+
+```bash
+mcpize init my-clock --template node/chatgpt-webhook-clock
+cd my-clock
+npm test
+mcpize dev --events
+```
+
+Look for `clock.tick (webhook)`. The CLI calls `server/discover` and `events/list` locally. It never polls, subscribes or sends a test event during this check. Keep this demo on loopback. For a live task, deploy behind the authenticated MCPize gateway and follow the [ChatGPT setup guide](https://mcpize.com/docs/mcp-events) to connect with OAuth, subscribe, send one tick and pause the task.
+
+For polling, use [typescript/events](https://github.com/mcpize/templates/tree/main/typescript/events) or [python/events](https://github.com/mcpize/templates/tree/main/python/events). Both examples provide `clock_now` to clients using the older protocol. The separate `typescript/billing-events` template shows how to charge for operations.
+
+Starter, Pro and Team hosting automatically include MCP Events on compatible native Streamable HTTP servers. Clients must authenticate. Free hosting excludes Events. [Request and webhook limits](https://mcpize.com/docs/mcp-events#limits) apply across your account. The gateway does not relay `events/stream`.
+
+### Packaging local files
+
+Deploy and analyze archives exclude `.env` and `.env.*` files at every depth, except `.env.example`. Only put placeholders in examples. Use a root `.mcpizeignore` to exclude other sensitive files. Each line can contain a name, a directory such as `local-data/`, a relative path, or a filename pattern like `*.pem`. Negation rules do not restore excluded files.
 
 ## Analyze
 
@@ -367,7 +399,7 @@ The `mcpize.yaml` file configures your MCP server deployment:
 version: 1
 name: my-server
 description: My MCP server
-runtime: typescript  # typescript, python, php, container
+runtime: typescript  # typescript, python, container
 entry: src/index.ts
 
 build:
@@ -405,7 +437,7 @@ secrets:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `version` | Yes | Schema version (always `1`) |
-| `runtime` | Yes | `typescript`, `python`, `php`, or `container` |
+| `runtime` | Yes | `typescript`, `python`, or `container`. Existing projects may use `php`. |
 | `entry` | No | Entry point file |
 | `build.install` | No | Install command (e.g., `npm ci`) |
 | `build.command` | No | Build command (e.g., `npm run build`) |
