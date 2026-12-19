@@ -6,6 +6,7 @@ Read the HTTP request on a trusted server. The [full reference](https://mcpize.c
 |---|---|---|
 | `X-MCPize-User-ID` | MCPize identified the caller | Use this stable user ID for per-user state or rate limits. |
 | `X-MCPize-Server-ID` | Sent with the user ID | Separate listings on a shared backend. |
+| [`X-MCPize-Org-ID`](https://mcpize.com/docs/request-headers#org-id) | The gateway verified the organization’s subscription and the caller’s current membership | Scope shared data by server ID and organization ID together. |
 | `X-MCPize-Subscription-ID` | The gateway resolved a subscription | Group usage by subscription. Organization members can share one. |
 | `X-MCPize-Plan-ID` | The subscription has a plan | Match this UUID against your server’s allowed plan IDs on each call. It does not contain a plan name or the publisher’s hosting tier. |
 | `X-MCPize-Proxy-Secret` | Self-hosted with Firewall Protection enabled | Verify the configured secret at the origin before trusting IDs. Reject missing or mismatched values. |
@@ -17,7 +18,8 @@ Open your server in the dashboard. Under **Grow → Monetize**, choose **Public 
 
 ## Notes
 
-- **Handle missing IDs.** Anonymous x402 calls can lack all four IDs. An owner testing a server without a subscription can receive a user ID and server ID alone.
+- **Check organization access.** Each member keeps their own `X-MCPize-User-ID`. For global API keys and OAuth, an active personal subscription takes priority. If `X-MCPize-Org-ID` is absent, deny access to organization data.
+- **Handle missing IDs.** Anonymous x402 calls can lack all IDs. An owner testing a server without a subscription can receive a user ID and server ID alone.
 - **Verify the origin.** Keep hosted ingress private. On a self-hosted endpoint, verify the proxy secret before reading identity headers. Anyone with direct access can supply fake IDs.
 - **Keep credentials separate.** On hosted servers `Authorization` authenticates the gateway to Cloud Run. Never use it as the user ID or print it in tool output. See [credential mappings](./mcpize-yaml-reference.md#httpsse-servers--direct-mode-per-user-via-headers).
 - **HTTP only.** A stdio tool does not receive HTTP request headers.
