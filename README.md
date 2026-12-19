@@ -379,11 +379,9 @@ mcpize status --refresh
 
 ## Requests from MCPize
 
-Every request from a signed-in user carries `X-MCPize-User-ID`, a stable per-person ID you can key state, rate limits and analytics on. It can be missing for anonymous calls, so handle that.
+After verifying that the request came through the gateway, read `X-MCPize-User-ID` for the caller and `X-MCPize-Plan-ID` for their subscription plan on this server. Both can be absent. Never use `Authorization` as a user identifier.
 
-Don't identify users by `Authorization`. On MCPize hosting it's the gateway's Cloud Run token and it's the same for everyone.
-
-Full list and code samples: [Headers MCPize sends to your server](docs/request-headers.md).
+See the [request header reference](https://mcpize.com/docs/request-headers) for the full list and [code examples](docs/request-headers.md) for TypeScript and Python.
 
 ## Environment Variables
 
